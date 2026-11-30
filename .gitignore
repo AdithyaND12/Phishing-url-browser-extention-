@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+.env
+
+# Local databases & raw downloaded datasets
+data/*.db
+data/*.db-journal
+data/*.csv
+data/*.zip
+data/*.txt
+
+# Keep only the default pre-trained artifact for clean-machine startup
+artifacts/*.joblib
+!artifacts/model-v1.0.0.joblib
+
+# OS
+.DS_Store

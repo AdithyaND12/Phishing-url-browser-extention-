@@ -1,0 +1,2 @@
+"""Phishing Link Checker package."""
+
