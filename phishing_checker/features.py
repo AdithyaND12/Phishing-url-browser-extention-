@@ -154,8 +154,8 @@ def _detect_brand_lookalike(domain: str, full_url: str) -> tuple[int, float, str
         return 99, 0.0, None
 
     _, sld, _ = _extract_tld_and_sld(domain)
-    # Normalize common homoglyphs for edit-distance check
-    sld_norm = sld.replace("0", "o").replace("1", "l").replace("3", "e").replace("5", "s")
+    # Check full SLD as well as hyphen-separated tokens (e.g. "paypa1-security" -> "paypa1")
+    sld_tokens = [sld] + [tok for tok in sld.split("-") if len(tok) >= 4]
     lowered_url = full_url.lower()
 
     best_dist = 99
@@ -171,14 +171,16 @@ def _detect_brand_lookalike(domain: str, full_url: str) -> tuple[int, float, str
         if brand in lowered_url:
             return 0, 1.0, brand
 
-        # Check edit distance on second-level domain
-        for candidate in (sld, sld_norm):
-            if abs(len(candidate) - len(brand)) <= 2:
-                dist = levenshtein_distance(candidate, brand)
-                if 1 <= dist <= 2 and dist < best_dist:
-                    best_dist = dist
-                    best_brand = brand
-                    is_lookalike = 1.0
+        # Check edit distance on second-level domain and its hyphenated tokens
+        for raw_tok in sld_tokens:
+            tok_norm = raw_tok.replace("0", "o").replace("1", "l").replace("3", "e").replace("5", "s")
+            for candidate in (raw_tok, tok_norm):
+                if abs(len(candidate) - len(brand)) <= 2:
+                    dist = levenshtein_distance(raw_tok, brand) if candidate == tok_norm and raw_tok != tok_norm else levenshtein_distance(candidate, brand)
+                    if 0 <= dist <= 2 and dist < best_dist:
+                        best_dist = dist
+                        best_brand = brand
+                        is_lookalike = 1.0
 
     return best_dist, is_lookalike, best_brand
 
@@ -378,3 +380,41 @@ def explain_url_verdict(
             reasons.append(f"The URL character structure closely matches known phishing patterns (risk score {round(score * 100)}%).")
 
     return reasons
+
+
+def compute_lexical_contributions(pipeline: Any, url: str, base_prob: float) -> dict[str, float]:
+    """Estimate per-feature impact on phishing probability via fast neutral-baseline ablation."""
+    try:
+        features_union = pipeline.named_steps["features"]
+        lexical_pipe = dict(features_union.transformer_list)["lexical"]
+        scaler = lexical_pipe.named_steps["scale"]
+        baseline_lex = scaler.mean_.tolist()
+    except Exception:
+        return {}
+
+    analysis = analyze_url(url)
+    orig_lex = analysis.features
+
+    # Build a single batch of ablated lexical vectors + original char_svd vector
+    try:
+        full_vec = pipeline.named_steps["features"].transform([url])
+        if hasattr(full_vec, "toarray"):
+            full_vec = full_vec.toarray()
+        n_lex = len(orig_lex)
+        lex_scaled_base = scaler.transform([baseline_lex])[0]
+        batch = []
+        for idx in range(n_lex):
+            row = full_vec[0].copy()
+            row[idx] = lex_scaled_base[idx]
+            batch.append(row)
+        import numpy as np
+
+        clf = pipeline.named_steps["clf"]
+        ablated_probs = clf.predict_proba(np.vstack(batch))[:, 1]
+        contributions = {
+            name: round(float(base_prob - ablated_probs[i]), 4)
+            for i, name in enumerate(LEXICAL_FEATURE_NAMES)
+        }
+        return dict(sorted(contributions.items(), key=lambda kv: abs(kv[1]), reverse=True))
+    except Exception:
+        return {}

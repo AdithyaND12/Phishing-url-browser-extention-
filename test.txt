@@ -1,0 +1,25 @@
+PHISHING URL CLASSIFIER — MODEL BENCHMARK REPORT
+==============================================================================
+Total labeled URLs : 237,985
+Train / Test split : 190,388 / 47,597 (80/20 stratified, random_state=42)
+Class distribution : 100,139 phishing / 137,846 benign
+Features           : 45 total (21 lexical/brand/TLD + 24 char n-gram SVD)
+Feature extraction : 40.59s
+
+Model                                Acc    Prec     Rec      F1  ROC-AUC   PR-AUC     FPR  Train(s)   ms/1k
+------------------------------------------------------------------------------------------------------------
+HistGradientBoostingClassifier    0.9925  0.9941  0.9880  0.9910   0.9985   0.9987  0.0043      2.24    1.92
+RandomForestClassifier            0.9925  0.9951  0.9869  0.9910   0.9984   0.9986  0.0035      8.21    0.82
+MLPClassifier (Neural Network)    0.9918  0.9953  0.9852  0.9902   0.9982   0.9984  0.0034      3.48    0.21
+LogisticRegression                0.9885  0.9925  0.9800  0.9862   0.9977   0.9979  0.0054      0.24    0.02
+
+Best overall (by PR-AUC & F1): HistGradientBoostingClassifier
+  PR-AUC=0.9987, ROC-AUC=0.9985, F1=0.9910, Precision=0.9941, Recall=0.9880, FPR=0.0043
+
+DEEP LEARNING MODELS (PyTorch, 3 epochs, batch_size=2048, CPU)
+==============================================================================
+Model                                Acc    Prec     Rec      F1  ROC-AUC   PR-AUC     FPR  Train(s)   ms/1k
+------------------------------------------------------------------------------------------------------------
+PyTorch 1D-CNN (Raw URL)          0.9890  0.9924  0.9814  0.9869   0.9979   0.9981  0.0054    203.96  271.05
+PyTorch ANN (Tabular 45)          0.9877  0.9916  0.9791  0.9853   0.9979   0.9980  0.0061      1.58    0.78
+PyTorch GRU RNN (Raw URL)         0.9841  0.9864  0.9757  0.9810   0.9956   0.9947  0.0098     25.03   22.65

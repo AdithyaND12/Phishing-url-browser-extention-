@@ -18,5 +18,7 @@ data/*.txt
 artifacts/*.joblib
 !artifacts/model-v1.0.0.joblib
 
-# OS
+# OS & local notes/archives
 .DS_Store
+*.zip
+github.txt

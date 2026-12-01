@@ -1,4 +1,4 @@
-"""Minimal FastAPI service to serve phishing URL verdicts and record them in SQLite."""
+"""FastAPI service for phishing URL verdicts, plain-English explanations, list overrides, and caching."""
 
 import json
 from functools import lru_cache
@@ -9,16 +9,23 @@ from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from phishing_checker.cache import verdict_cache
+from phishing_checker.config import MAX_URL_LENGTH, PHISHING_THRESHOLD
 from phishing_checker.db import get_session, init_db
-from phishing_checker.features import LEXICAL_FEATURE_NAMES, extract_lexical_features, normalize_url
+from phishing_checker.features import (
+    analyze_url,
+    compute_lexical_contributions,
+    explain_url_verdict,
+    normalize_url,
+)
 from phishing_checker.models import ListEntry, ModelVersion, Report, URLRecord, Verdict, utcnow
 from phishing_checker.train import ensure_default_model
 
-app = FastAPI(title="Phishing Link Checker API", version="0.1.0")
+app = FastAPI(title="Phishing Link Checker API", version="0.2.0")
 
 
 class VerdictRequest(BaseModel):
-    url: str = Field(..., min_length=3, description="URL to evaluate for phishing risk.")
+    url: str = Field(..., min_length=3, max_length=MAX_URL_LENGTH, description="URL to evaluate for phishing risk.")
 
 
 class VerdictResponse(BaseModel):
@@ -28,20 +35,63 @@ class VerdictResponse(BaseModel):
     verdict: str
     score: float
     decision_source: str
+    reasons: list[str]
+    cached: bool = False
     model_version: Optional[str] = None
     verdict_id: int
 
 
 class ReportRequest(BaseModel):
-    url: str = Field(..., min_length=3)
+    url: str = Field(..., min_length=3, max_length=MAX_URL_LENGTH)
     reported_label: str = Field(..., pattern="^(phishing|benign)$")
     reporter: str = Field(default="anonymous")
     notes: Optional[str] = None
 
 
+class ListEntryCreate(BaseModel):
+    list_type: str = Field(..., pattern="^(allowlist|blocklist)$")
+    pattern: str = Field(..., min_length=3, max_length=MAX_URL_LENGTH)
+    source: str = Field(default="admin")
+    reason: Optional[str] = None
+
+
+class ListEntryOut(BaseModel):
+    id: int
+    list_type: str
+    pattern: str
+    source: str
+    reason: Optional[str] = None
+    is_active: bool
+
+
 @lru_cache(maxsize=4)
 def _load_model(artifact_path: str):
     return joblib.load(artifact_path)
+
+
+def _domain_candidates(domain: str) -> list[str]:
+    """Return domain and parent domains (e.g. 'a.b.example.com' -> ['a.b.example.com', 'b.example.com', 'example.com'])."""
+    parts = [p for p in domain.split(".") if p]
+    if len(parts) < 2:
+        return [domain] if domain else []
+    return [".".join(parts[i:]) for i in range(len(parts) - 1)]
+
+
+def _find_list_override(session, normalized: str, domain: str) -> Optional[ListEntry]:
+    """Return matching active list entry with precedence: blocklist > allowlist."""
+    patterns = [normalized] + _domain_candidates(domain)
+    matches = session.scalars(
+        select(ListEntry).where(
+            ListEntry.is_active.is_(True),
+            ListEntry.pattern.in_(patterns),
+        )
+    ).all()
+    if not matches:
+        return None
+    for entry in matches:
+        if entry.list_type == "blocklist":
+            return entry
+    return matches[0]
 
 
 def _get_or_create_url(session, raw_url: str) -> URLRecord:
@@ -64,21 +114,21 @@ def _get_or_create_url(session, raw_url: str) -> URLRecord:
 
 def _evaluate_url(raw_url: str) -> VerdictResponse:
     ensure_default_model()
-    normalized, domain = normalize_url(raw_url)
+    analysis = analyze_url(raw_url)
+    normalized = analysis.normalized_url
+    domain = analysis.domain
     if not domain or "." not in domain:
         raise HTTPException(status_code=400, detail="Invalid URL: missing valid domain.")
 
+    cached_payload = verdict_cache.get(normalized)
+    if cached_payload is not None:
+        cached_payload["url"] = raw_url
+        cached_payload["cached"] = True
+        return VerdictResponse(**cached_payload)
+
     with get_session() as session:
         url_record = _get_or_create_url(session, raw_url)
-
-        # Check active blocklist / allowlist first
-        list_hit = session.scalar(
-            select(ListEntry).where(
-                ListEntry.is_active.is_(True),
-                ListEntry.pattern.in_([normalized, domain]),
-            )
-        )
-
+        list_hit = _find_list_override(session, normalized, domain)
         active_model = session.scalar(select(ModelVersion).where(ModelVersion.is_active.is_(True)))
 
         if list_hit is not None:
@@ -88,7 +138,18 @@ def _evaluate_url(raw_url: str) -> VerdictResponse:
             decision_source = list_hit.list_type
             model_version_id = active_model.id if active_model else None
             model_version_name = active_model.version if active_model else None
-            explanation = {"list_source": list_hit.source, "pattern": list_hit.pattern}
+            reasons = explain_url_verdict(
+                analysis,
+                verdict=verdict_str,
+                score=score,
+                decision_source=decision_source,
+                list_source=list_hit.source,
+            )
+            explanation = {
+                "reasons": reasons,
+                "list_source": list_hit.source,
+                "pattern": list_hit.pattern,
+            }
         else:
             if active_model is None:
                 raise HTTPException(
@@ -97,13 +158,22 @@ def _evaluate_url(raw_url: str) -> VerdictResponse:
                 )
             pipeline = _load_model(active_model.artifact_path)
             prob_phish = float(pipeline.predict_proba([normalized])[0][1])
-            verdict_str = "phishing" if prob_phish >= 0.5 else "benign"
+            verdict_str = "phishing" if prob_phish >= PHISHING_THRESHOLD else "benign"
             score = round(prob_phish, 6)
             decision_source = "model"
             model_version_id = active_model.id
             model_version_name = active_model.version
-            lex_vals = extract_lexical_features(normalized)
-            explanation = dict(zip(LEXICAL_FEATURE_NAMES, lex_vals))
+            contributions = compute_lexical_contributions(pipeline, normalized, prob_phish)
+            reasons = explain_url_verdict(
+                analysis,
+                verdict=verdict_str,
+                score=score,
+                decision_source=decision_source,
+            )
+            explanation = {
+                "reasons": reasons,
+                "top_contributions": dict(list(contributions.items())[:6]),
+            }
 
         verdict_row = Verdict(
             url_id=url_record.id,
@@ -116,16 +186,20 @@ def _evaluate_url(raw_url: str) -> VerdictResponse:
         session.add(verdict_row)
         session.flush()
 
-        return VerdictResponse(
-            url=raw_url,
-            normalized_url=normalized,
-            domain=domain,
-            verdict=verdict_str,
-            score=score,
-            decision_source=decision_source,
-            model_version=model_version_name,
-            verdict_id=verdict_row.id,
-        )
+        response_data = {
+            "url": raw_url,
+            "normalized_url": normalized,
+            "domain": domain,
+            "verdict": verdict_str,
+            "score": score,
+            "decision_source": decision_source,
+            "reasons": reasons,
+            "cached": False,
+            "model_version": model_version_name,
+            "verdict_id": verdict_row.id,
+        }
+        verdict_cache.set(normalized, response_data)
+        return VerdictResponse(**response_data)
 
 
 @app.get("/health")
@@ -140,8 +214,74 @@ def post_verdict(payload: VerdictRequest) -> VerdictResponse:
 
 
 @app.get("/verdict", response_model=VerdictResponse)
-def get_verdict(url: str = Query(..., min_length=3)) -> VerdictResponse:
+def get_verdict(url: str = Query(..., min_length=3, max_length=MAX_URL_LENGTH)) -> VerdictResponse:
     return _evaluate_url(url)
+
+
+@app.get("/lists", response_model=list[ListEntryOut])
+def get_lists(
+    list_type: Optional[str] = Query(default=None, pattern="^(allowlist|blocklist)$"),
+    limit: int = Query(default=100, ge=1, le=1000),
+) -> list[ListEntryOut]:
+    init_db()
+    with get_session() as session:
+        stmt = select(ListEntry).where(ListEntry.is_active.is_(True))
+        if list_type:
+            stmt = stmt.where(ListEntry.list_type == list_type)
+        rows = session.scalars(stmt.order_by(ListEntry.id.desc()).limit(limit)).all()
+        return [
+            ListEntryOut(
+                id=r.id,
+                list_type=r.list_type,
+                pattern=r.pattern,
+                source=r.source,
+                reason=r.reason,
+                is_active=r.is_active,
+            )
+            for r in rows
+        ]
+
+
+@app.post("/lists", response_model=ListEntryOut)
+def add_list_entry(payload: ListEntryCreate) -> ListEntryOut:
+    init_db()
+    raw_pattern = payload.pattern.strip().lower()
+    if "://" in raw_pattern:
+        pattern, _ = normalize_url(raw_pattern)
+    else:
+        pattern = raw_pattern.rstrip(".")
+
+    with get_session() as session:
+        entry = ListEntry(
+            list_type=payload.list_type,
+            pattern=pattern,
+            source=payload.source,
+            reason=payload.reason,
+            is_active=True,
+        )
+        session.add(entry)
+        session.flush()
+        verdict_cache.invalidate()
+        return ListEntryOut(
+            id=entry.id,
+            list_type=entry.list_type,
+            pattern=entry.pattern,
+            source=entry.source,
+            reason=entry.reason,
+            is_active=entry.is_active,
+        )
+
+
+@app.delete("/lists/{entry_id}")
+def delete_list_entry(entry_id: int) -> dict:
+    init_db()
+    with get_session() as session:
+        entry = session.get(ListEntry, entry_id)
+        if entry is None:
+            raise HTTPException(status_code=404, detail="List entry not found.")
+        entry.is_active = False
+        verdict_cache.invalidate()
+        return {"deleted": True, "id": entry_id}
 
 
 @app.post("/report")
@@ -158,4 +298,3 @@ def submit_report(payload: ReportRequest) -> dict:
         session.add(report)
         session.flush()
         return {"report_id": report.id, "url_id": url_record.id, "status": report.status}
-
