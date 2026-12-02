@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Staff Reports</h1>
+
+<div class="card">
+  <h2>False-Positive &amp; Phishing Reports</h2>
+  {% if reports %}
+  <table>
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Time (UTC)</th>
+        <th>URL</th>
+        <th>Reported As</th>
+        <th>Reporter</th>
+        <th>Notes</th>
+        <th>Status</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in reports %}
+      <tr>
+        <td>{{ r.id }}</td>
+        <td style="white-space: nowrap;">{{ r.created_at }}</td>
+        <td class="mono" style="max-width: 260px;">{{ r.url }}</td>
+        <td>
+          <span class="badge {{ 'badge-phish' if r.reported_label == 'phishing' else 'badge-benign' }}">{{ r.reported_label }}</span>
+        </td>
+        <td>{{ r.reporter }}</td>
+        <td>{{ r.notes or "" }}</td>
+        <td>
+          <span class="badge {{ 'badge-open' if r.status == 'open' else 'badge-benign' }}">{{ r.status }}</span>
+        </td>
+        <td style="white-space: nowrap;">
+          {% if r.status == 'open' %}
+          <form method="post" action="/console/reports/{{ r.id }}/resolve" style="display: inline;">
+            <input type="hidden" name="action" value="allowlist" />
+            <button type="submit" class="btn btn-sm btn-ok">Allowlist Domain</button>
+          </form>
+          <form method="post" action="/console/reports/{{ r.id }}/resolve" style="display: inline;">
+            <input type="hidden" name="action" value="blocklist" />
+            <button type="submit" class="btn btn-sm btn-danger">Blocklist URL</button>
+          </form>
+          <form method="post" action="/console/reports/{{ r.id }}/resolve" style="display: inline;">
+            <input type="hidden" name="action" value="dismiss" />
+            <button type="submit" class="btn btn-sm btn-outline">Dismiss</button>
+          </form>
+          {% else %}
+          <span style="color: #64748b;">Resolved</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p style="color: #64748b; font-size: 13px;">No staff reports submitted yet.</p>
+  {% endif %}
+</div>
+{% endblock %}

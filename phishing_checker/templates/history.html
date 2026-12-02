@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Overview &amp; Verdict History</h1>
+
+<div class="grid">
+  <div class="card">
+    <div class="kpi-label">Total Verdicts</div>
+    <div class="kpi-value">{{ stats.total_verdicts }}</div>
+  </div>
+  <div class="card">
+    <div class="kpi-label">Phishing Blocked</div>
+    <div class="kpi-value" style="color: #dc2626;">{{ stats.phishing_count }}</div>
+  </div>
+  <div class="card">
+    <div class="kpi-label">Benign Allowed</div>
+    <div class="kpi-value" style="color: #059669;">{{ stats.benign_count }}</div>
+  </div>
+  <div class="card">
+    <div class="kpi-label">Open Staff Reports</div>
+    <div class="kpi-value">{{ stats.open_reports }}</div>
+  </div>
+  <div class="card">
+    <div class="kpi-label">Active Model</div>
+    <div class="kpi-value" style="font-size: 15px; margin-top: 10px;">{{ stats.active_model }}</div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Top Flagged Domains</h2>
+  {% if top_domains %}
+  <table>
+    <thead>
+      <tr>
+        <th>Domain</th>
+        <th>Phishing Hits</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for domain, hits in top_domains %}
+      <tr>
+        <td class="mono">{{ domain }}</td>
+        <td><strong>{{ hits }}</strong></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p style="color: #64748b; font-size: 13px;">No flagged domains recorded yet.</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Recent Verdicts</h2>
+  <form method="get" action="/console" class="form-row">
+    <select name="verdict">
+      <option value="" {{ 'selected' if not verdict_filter else '' }}>All verdicts</option>
+      <option value="phishing" {{ 'selected' if verdict_filter == 'phishing' else '' }}>Phishing only</option>
+      <option value="benign" {{ 'selected' if verdict_filter == 'benign' else '' }}>Benign only</option>
+    </select>
+    <input type="text" name="q" value="{{ q }}" placeholder="Filter by URL or domain..." style="min-width: 260px;" />
+    <button type="submit">Filter</button>
+    <a href="/console" class="btn btn-outline">Reset</a>
+  </form>
+
+  {% if verdicts %}
+  <table>
+    <thead>
+      <tr>
+        <th>Time (UTC)</th>
+        <th>URL</th>
+        <th>Verdict</th>
+        <th>Score</th>
+        <th>Source</th>
+        <th>Reasons</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for v in verdicts %}
+      <tr>
+        <td style="white-space: nowrap;">{{ v.created_at }}</td>
+        <td class="mono" style="max-width: 300px;">{{ v.url }}</td>
+        <td>
+          <span class="badge {{ 'badge-phish' if v.verdict == 'phishing' else 'badge-benign' }}">{{ v.verdict }}</span>
+        </td>
+        <td>{{ (v.score * 100) | round(1) }}%</td>
+        <td>{{ v.decision_source }}</td>
+        <td>
+          {% if v.reasons %}
+          <ul class="reasons">
+            {% for r in v.reasons[:3] %}
+            <li>{{ r }}</li>
+            {% endfor %}
+          </ul>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p style="color: #64748b; font-size: 13px;">No verdicts match this filter.</p>
+  {% endif %}
+</div>
+{% endblock %}

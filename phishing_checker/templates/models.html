@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Model Metrics &amp; Versions</h1>
+
+<div class="card">
+  <h2>Retrain Candidate Model</h2>
+  <p style="font-size: 13px; color: #475569; margin-top: 0;">
+    Train a new candidate model from labeled URLs in the database and inspect its held-out test metrics before activating it.
+  </p>
+  <form method="post" action="/console/models/retrain" style="margin: 0;">
+    <button type="submit">Train Candidate Model (Preview)</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Registered Model Versions</h2>
+  {% if models %}
+  <table>
+    <thead>
+      <tr>
+        <th>Version</th>
+        <th>Algorithm</th>
+        <th>Status</th>
+        <th>Accuracy</th>
+        <th>Precision</th>
+        <th>Recall</th>
+        <th>F1</th>
+        <th>ROC-AUC</th>
+        <th>PR-AUC</th>
+        <th>Test Size</th>
+        <th>Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for m in models %}
+      <tr>
+        <td class="mono">{{ m.version }}</td>
+        <td>{{ m.algorithm }}</td>
+        <td>
+          {% if m.is_active %}
+          <span class="badge badge-active">Active</span>
+          {% else %}
+          <span class="badge btn-outline">Candidate</span>
+          {% endif %}
+        </td>
+        <td>{{ m.metrics.get("accuracy", "—") }}</td>
+        <td>{{ m.metrics.get("precision", "—") }}</td>
+        <td>{{ m.metrics.get("recall", "—") }}</td>
+        <td>{{ m.metrics.get("f1", "—") }}</td>
+        <td>{{ m.metrics.get("roc_auc", "—") }}</td>
+        <td>{{ m.metrics.get("pr_auc", "—") }}</td>
+        <td>{{ m.metrics.get("test_size", "—") }}</td>
+        <td>
+          {% if not m.is_active %}
+          <form method="post" action="/console/models/activate" style="margin: 0;">
+            <input type="hidden" name="version" value="{{ m.version }}" />
+            <button type="submit" class="btn btn-sm btn-ok">Activate</button>
+          </form>
+          {% else %}
+          <span style="color: #64748b;">In use</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p style="color: #64748b; font-size: 13px;">No model versions registered yet.</p>
+  {% endif %}
+</div>
+{% endblock %}

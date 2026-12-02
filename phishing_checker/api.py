@@ -6,11 +6,14 @@ from typing import Optional
 
 import joblib
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from phishing_checker.cache import verdict_cache
 from phishing_checker.config import MAX_URL_LENGTH, PHISHING_THRESHOLD
+from phishing_checker.console import router as console_router
 from phishing_checker.db import get_session, init_db
 from phishing_checker.features import (
     analyze_url,
@@ -21,7 +24,19 @@ from phishing_checker.features import (
 from phishing_checker.models import ListEntry, ModelVersion, Report, URLRecord, Verdict, utcnow
 from phishing_checker.train import ensure_default_model
 
-app = FastAPI(title="Phishing Link Checker API", version="0.2.0")
+app = FastAPI(title="Phishing Link Checker API", version="0.3.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+app.include_router(console_router)
+
+
+@app.get("/", include_in_schema=False)
+def root_redirect() -> RedirectResponse:
+    return RedirectResponse(url="/console", status_code=302)
 
 
 class VerdictRequest(BaseModel):

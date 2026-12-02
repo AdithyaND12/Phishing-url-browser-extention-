@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Allow &amp; Block Lists</h1>
+
+<div class="card">
+  <h2>Add Override Rule</h2>
+  <form method="post" action="/console/lists/add" class="form-row">
+    <select name="list_type" required>
+      <option value="allowlist">Allowlist (Always Safe)</option>
+      <option value="blocklist">Blocklist (Always Phishing)</option>
+    </select>
+    <input type="text" name="pattern" placeholder="Domain or full URL (e.g. company.com)" required style="min-width: 280px;" />
+    <input type="text" name="reason" placeholder="Reason (optional)" style="min-width: 220px;" />
+    <button type="submit">Add Rule</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Active Rules ({{ entries | length }} shown)</h2>
+  <form method="get" action="/console/lists" class="form-row">
+    <select name="list_type">
+      <option value="" {{ 'selected' if not list_type else '' }}>All list types</option>
+      <option value="allowlist" {{ 'selected' if list_type == 'allowlist' else '' }}>Allowlist</option>
+      <option value="blocklist" {{ 'selected' if list_type == 'blocklist' else '' }}>Blocklist</option>
+    </select>
+    <input type="text" name="q" value="{{ q }}" placeholder="Search domain or URL..." style="min-width: 240px;" />
+    <button type="submit">Filter</button>
+    <a href="/console/lists" class="btn btn-outline">Reset</a>
+  </form>
+
+  <table>
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Type</th>
+        <th>Pattern</th>
+        <th>Source</th>
+        <th>Reason</th>
+        <th>Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for e in entries %}
+      <tr>
+        <td>{{ e.id }}</td>
+        <td>
+          <span class="badge {{ 'badge-phish' if e.list_type == 'blocklist' else 'badge-benign' }}">{{ e.list_type }}</span>
+        </td>
+        <td class="mono">{{ e.pattern }}</td>
+        <td>{{ e.source }}</td>
+        <td>{{ e.reason or "" }}</td>
+        <td>
+          <form method="post" action="/console/lists/{{ e.id }}/delete" style="margin: 0;">
+            <button type="submit" class="btn btn-sm btn-outline">Remove</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
