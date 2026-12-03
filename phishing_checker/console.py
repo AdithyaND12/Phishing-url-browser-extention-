@@ -4,21 +4,22 @@ import json
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Form, Query, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import desc, func, select
 
 from phishing_checker.cache import verdict_cache
 from phishing_checker.db import get_session, init_db
-from phishing_checker.features import normalize_url
+from phishing_checker.features import normalize_list_pattern
 from phishing_checker.models import ListEntry, ModelVersion, Report, URLRecord, Verdict
+from phishing_checker.security import require_admin
 from phishing_checker.train import activate_model, ensure_default_model, train_and_register
 
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
-router = APIRouter(prefix="/console", tags=["console"])
+router = APIRouter(prefix="/console", tags=["console"], dependencies=[Depends(require_admin)])
 
 
 def _fmt_dt(dt) -> str:
@@ -140,11 +141,10 @@ def console_lists_add(
     reason: str = Form(default=""),
 ) -> RedirectResponse:
     init_db()
-    raw = pattern.strip().lower()
-    if "://" in raw:
-        norm_pattern, _ = normalize_url(raw)
-    else:
-        norm_pattern = raw.rstrip(".")
+    try:
+        norm_pattern = normalize_list_pattern(pattern)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     with get_session() as session:
         session.add(

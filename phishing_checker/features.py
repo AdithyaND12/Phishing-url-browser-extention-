@@ -1,10 +1,11 @@
 """URL normalization, lexical/brand/TLD feature extraction, and plain-English explanations."""
 
+import ipaddress
 import math
 import re
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
 SUSPICIOUS_KEYWORDS = (
     "login",
@@ -87,6 +88,43 @@ TOP_BRANDS: dict[str, set[str]] = {
 }
 
 IP_HOST_RE = re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}$")
+DOMAIN_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+
+
+def validate_url(raw_url: str) -> None:
+    """Reject malformed or non-web URLs before they are stored or classified."""
+    if not isinstance(raw_url, str):
+        raise ValueError("URL must be text.")
+    value = raw_url.strip()
+    if not value or len(value) > 2048:
+        raise ValueError("URL must contain between 1 and 2048 characters.")
+    if any(ord(char) < 32 or char.isspace() for char in value):
+        raise ValueError("URL cannot contain whitespace or control characters.")
+
+    candidate = value if "://" in value else f"http://{value}"
+    try:
+        parsed = urlsplit(candidate)
+        hostname = parsed.hostname
+        _ = parsed.port
+    except ValueError as exc:
+        raise ValueError("URL has an invalid host or port.") from exc
+    if parsed.scheme.lower() not in {"http", "https"} or not hostname:
+        raise ValueError("Only absolute HTTP and HTTPS URLs are accepted.")
+
+    host = hostname.rstrip(".").lower()
+    try:
+        ipaddress.ip_address(host)
+        return
+    except ValueError:
+        pass
+    try:
+        ascii_host = host.encode("idna").decode("ascii")
+    except UnicodeError as exc:
+        raise ValueError("URL contains an invalid domain name.") from exc
+    if len(ascii_host) > 253 or not all(DOMAIN_LABEL_RE.fullmatch(label) for label in ascii_host.split(".")):
+        raise ValueError("URL contains an invalid domain name.")
+    if "." not in ascii_host:
+        raise ValueError("URL must use a fully qualified domain name or an IP address.")
 
 
 def levenshtein_distance(a: str, b: str) -> int:
@@ -109,21 +147,51 @@ def levenshtein_distance(a: str, b: str) -> int:
 
 def normalize_url(raw_url: str) -> tuple[str, str]:
     """Return (normalized_url, domain) for a raw URL string."""
+    validate_url(raw_url)
     url = raw_url.strip()
     if "://" not in url:
         url = f"http://{url}"
     parsed = urlparse(url)
     scheme = (parsed.scheme or "http").lower()
-    netloc = (parsed.netloc or "").lower().rstrip(".")
-    if netloc.endswith(":80") and scheme == "http":
-        netloc = netloc[:-3]
-    elif netloc.endswith(":443") and scheme == "https":
-        netloc = netloc[:-4]
+    raw_host = parsed.hostname or ""
+    try:
+        host = ipaddress.ip_address(raw_host).compressed
+    except ValueError:
+        host = raw_host.rstrip(".").encode("idna").decode("ascii").lower()
+    if ":" in host:
+        host = f"[{host}]"
+    port = parsed.port
+    if port == (80 if scheme == "http" else 443):
+        port = None
+    userinfo = f"{parsed.netloc.rsplit('@', 1)[0]}@" if "@" in parsed.netloc else ""
+    netloc = f"{userinfo}{host}{f':{port}' if port is not None else ''}"
     path = parsed.path or "/"
     query = f"?{parsed.query}" if parsed.query else ""
     normalized = f"{scheme}://{netloc}{path}{query}"
-    domain = netloc.split("@")[-1].split(":")[0]
+    domain = host.strip("[]")
     return normalized, domain
+
+
+def normalize_list_pattern(raw_pattern: str) -> str:
+    """Canonicalize a list rule, accepting either a domain or a full HTTP(S) URL."""
+    value = raw_pattern.strip()
+    if "://" in value:
+        validate_url(value)
+        return normalize_url(value)[0]
+
+    candidate = f"http://{value}"
+    validate_url(candidate)
+    parsed = urlsplit(candidate)
+    if (
+        parsed.path not in ("", "/")
+        or parsed.query
+        or parsed.fragment
+        or parsed.username
+        or parsed.password
+        or parsed.port is not None
+    ):
+        raise ValueError("List entries must be a domain or a full HTTP(S) URL.")
+    return normalize_url(candidate)[1]
 
 
 def _shannon_entropy(text: str) -> float:

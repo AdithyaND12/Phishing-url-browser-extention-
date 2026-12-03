@@ -39,7 +39,7 @@ def test_extension_manifest_and_assets() -> None:
 
 
 def test_admin_console_pages_render() -> None:
-    client = TestClient(app)
+    client = TestClient(app, headers={"X-API-Key": "pytest-api-key-which-is-long-enough-32-characters", "Authorization": "Basic YWRtaW46cHl0ZXN0LWFkbWluLXBhc3N3b3Jk"})
 
     root = client.get("/", follow_redirects=False)
     assert root.status_code == 302
@@ -53,7 +53,7 @@ def test_admin_console_pages_render() -> None:
 
 def test_console_list_add_and_report_resolve() -> None:
     verdict_cache.invalidate()
-    client = TestClient(app)
+    client = TestClient(app, headers={"X-API-Key": "pytest-api-key-which-is-long-enough-32-characters", "Authorization": "Basic YWRtaW46cHl0ZXN0LWFkbWluLXBhc3N3b3Jk"})
 
     # Add a rule via console form
     resp_add = client.post(

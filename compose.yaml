@@ -1,0 +1,25 @@
+services:
+  phishing-checker:
+    build: .
+    restart: unless-stopped
+    environment:
+      PHISHING_API_KEY: ${PHISHING_API_KEY:?Set PHISHING_API_KEY in .env}
+      PHISHING_ADMIN_PASSWORD: ${PHISHING_ADMIN_PASSWORD:?Set PHISHING_ADMIN_PASSWORD in .env}
+      PHISHING_RATE_LIMIT_PER_MIN: ${PHISHING_RATE_LIMIT_PER_MIN:-120}
+      PHISHING_DATA_DIR: /app/data
+      PHISHING_ARTIFACTS_DIR: /app/artifacts
+    ports:
+      - "${PHISHING_BIND_ADDRESS:-127.0.0.1}:8000:8000"
+    volumes:
+      - phishing-data:/app/data
+      - phishing-artifacts:/app/artifacts
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+volumes:
+  phishing-data:
+  phishing-artifacts:

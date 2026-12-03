@@ -35,7 +35,7 @@ def test_official_brand_domain_not_flagged_as_lookalike() -> None:
 
 def test_verdict_caching_and_invalidation() -> None:
     verdict_cache.invalidate()
-    client = TestClient(app)
+    client = TestClient(app, headers={"X-API-Key": "pytest-api-key-which-is-long-enough-32-characters", "Authorization": "Basic YWRtaW46cHl0ZXN0LWFkbWluLXBhc3N3b3Jk"})
     url = "http://verify-account-test-cache-9911.xyz/login"
 
     r1 = client.post("/verdict", json={"url": url})
@@ -54,7 +54,7 @@ def test_verdict_caching_and_invalidation() -> None:
 
 def test_allowlist_and_blocklist_subdomain_overrides() -> None:
     verdict_cache.invalidate()
-    client = TestClient(app)
+    client = TestClient(app, headers={"X-API-Key": "pytest-api-key-which-is-long-enough-32-characters", "Authorization": "Basic YWRtaW46cHl0ZXN0LWFkbWluLXBhc3N3b3Jk"})
 
     # 1. Add allowlist for parent domain
     allow_resp = client.post(

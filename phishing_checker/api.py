@@ -6,9 +6,8 @@ from typing import Optional
 
 import joblib
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 
 from phishing_checker.cache import verdict_cache
@@ -19,19 +18,31 @@ from phishing_checker.features import (
     analyze_url,
     compute_lexical_contributions,
     explain_url_verdict,
+    normalize_list_pattern,
     normalize_url,
+    validate_url,
 )
 from phishing_checker.models import ListEntry, ModelVersion, Report, URLRecord, Verdict, utcnow
+from phishing_checker.security import enforce_request_security
 from phishing_checker.train import ensure_default_model
 
 app = FastAPI(title="Phishing Link Checker API", version="0.3.0")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 app.include_router(console_router)
+
+
+@app.middleware("http")
+async def security_middleware(request, call_next):
+    try:
+        enforce_request_security(request)
+    except HTTPException as exc:
+        from fastapi.responses import JSONResponse
+
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"detail": exc.detail},
+            headers=exc.headers,
+        )
+    return await call_next(request)
 
 
 @app.get("/", include_in_schema=False)
@@ -41,6 +52,12 @@ def root_redirect() -> RedirectResponse:
 
 class VerdictRequest(BaseModel):
     url: str = Field(..., min_length=3, max_length=MAX_URL_LENGTH, description="URL to evaluate for phishing risk.")
+
+    @field_validator("url")
+    @classmethod
+    def valid_http_url(cls, value: str) -> str:
+        validate_url(value)
+        return value
 
 
 class VerdictResponse(BaseModel):
@@ -59,15 +76,27 @@ class VerdictResponse(BaseModel):
 class ReportRequest(BaseModel):
     url: str = Field(..., min_length=3, max_length=MAX_URL_LENGTH)
     reported_label: str = Field(..., pattern="^(phishing|benign)$")
-    reporter: str = Field(default="anonymous")
-    notes: Optional[str] = None
+    reporter: str = Field(default="anonymous", max_length=128)
+    notes: Optional[str] = Field(default=None, max_length=4000)
+
+    @field_validator("url")
+    @classmethod
+    def valid_http_url(cls, value: str) -> str:
+        validate_url(value)
+        return value
 
 
 class ListEntryCreate(BaseModel):
     list_type: str = Field(..., pattern="^(allowlist|blocklist)$")
     pattern: str = Field(..., min_length=3, max_length=MAX_URL_LENGTH)
-    source: str = Field(default="admin")
-    reason: Optional[str] = None
+    source: str = Field(default="admin", max_length=64)
+    reason: Optional[str] = Field(default=None, max_length=1000)
+
+    @field_validator("pattern")
+    @classmethod
+    def valid_pattern(cls, value: str) -> str:
+        normalize_list_pattern(value)
+        return value
 
 
 class ListEntryOut(BaseModel):
@@ -128,6 +157,10 @@ def _get_or_create_url(session, raw_url: str) -> URLRecord:
 
 
 def _evaluate_url(raw_url: str) -> VerdictResponse:
+    try:
+        validate_url(raw_url)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     ensure_default_model()
     analysis = analyze_url(raw_url)
     normalized = analysis.normalized_url
@@ -260,11 +293,7 @@ def get_lists(
 @app.post("/lists", response_model=ListEntryOut)
 def add_list_entry(payload: ListEntryCreate) -> ListEntryOut:
     init_db()
-    raw_pattern = payload.pattern.strip().lower()
-    if "://" in raw_pattern:
-        pattern, _ = normalize_url(raw_pattern)
-    else:
-        pattern = raw_pattern.rstrip(".")
+    pattern = normalize_list_pattern(payload.pattern)
 
     with get_session() as session:
         entry = ListEntry(

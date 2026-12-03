@@ -31,7 +31,7 @@ def test_active_model_registered() -> None:
 
 
 def test_api_verdict_and_persistence() -> None:
-    client = TestClient(app)
+    client = TestClient(app, headers={"X-API-Key": "pytest-api-key-which-is-long-enough-32-characters", "Authorization": "Basic YWRtaW46cHl0ZXN0LWFkbWluLXBhc3N3b3Jk"})
 
     health_resp = client.get("/health")
     assert health_resp.status_code == 200

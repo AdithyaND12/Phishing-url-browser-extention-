@@ -22,3 +22,5 @@ artifacts/*.joblib
 .DS_Store
 *.zip
 github.txt
+!releases/
+!releases/*.zip

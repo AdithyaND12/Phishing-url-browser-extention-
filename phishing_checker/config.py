@@ -10,7 +10,7 @@ DB_PATH = DATA_DIR / "phishing_checker.db"
 DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{DB_PATH}")
 
 # Security & serving settings
-API_KEY = os.getenv("PHISHING_API_KEY", "dev-local-api-key-change-me")
+API_KEY = os.getenv("PHISHING_API_KEY", "")
 ADMIN_PASSWORD = os.getenv("PHISHING_ADMIN_PASSWORD", "")
 RATE_LIMIT_PER_MIN = int(os.getenv("PHISHING_RATE_LIMIT_PER_MIN", "120"))
 CACHE_TTL_SECONDS = int(os.getenv("PHISHING_CACHE_TTL_SECONDS", "300"))
