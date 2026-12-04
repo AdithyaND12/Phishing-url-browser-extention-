@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Security Warning — Phishing Link Blocked</title>
+  <title>Security Warning — Potential Phishing Link</title>
   <style>
     body {
       margin: 0;
@@ -130,16 +130,16 @@
 </head>
 <body>
   <div class="card">
-    <span class="badge">Phishing Warning</span>
-    <h1>This link may be unsafe</h1>
+    <span class="badge">Potential phishing</span>
+    <h1>We stopped a potentially risky link</h1>
     <p class="subtitle">
-      Phishing Link Checker blocked this page before it opened to protect your account and company data.
+      This URL matched patterns often seen in phishing. This automated risk assessment is not proof that the site is malicious.
     </p>
 
     <div class="url-box" id="blocked-url"></div>
 
     <div class="meta">
-      <span><strong>Risk Score:</strong> <span id="risk-score"></span></span>
+      <span><strong>Model risk:</strong> <span id="risk-score"></span></span>
       <span><strong>Source:</strong> <span id="decision-source"></span></span>
     </div>
 
@@ -149,7 +149,7 @@
     <div class="actions">
       <button class="btn-primary" id="btn-back">Go Back to Safety</button>
       <button class="btn-secondary" id="btn-toggle-report">Report False Positive</button>
-      <button class="btn-danger-link" id="btn-proceed">Proceed Anyway (Bypass Once)</button>
+      <button class="btn-danger-link" id="btn-proceed">Continue to site once</button>
     </div>
 
     <div class="report-box" id="report-box">

@@ -28,6 +28,7 @@
         <th>ROC-AUC</th>
         <th>PR-AUC</th>
         <th>Test Size</th>
+        <th>Confusion Matrix</th>
         <th>Action</th>
       </tr>
     </thead>
@@ -50,6 +51,15 @@
         <td>{{ m.metrics.get("roc_auc", "—") }}</td>
         <td>{{ m.metrics.get("pr_auc", "—") }}</td>
         <td>{{ m.metrics.get("test_size", "—") }}</td>
+        <td class="mono">
+          {% set cm = m.metrics.get("confusion_matrix", {}).get("matrix") %}
+          {% if cm and cm|length == 2 %}
+          TN {{ cm[0][0] }} / FP {{ cm[0][1] }}<br />
+          FN {{ cm[1][0] }} / TP {{ cm[1][1] }}
+          {% else %}
+          —
+          {% endif %}
+        </td>
         <td>
           {% if not m.is_active %}
           <form method="post" action="/console/models/activate" style="margin: 0;">

@@ -26,7 +26,7 @@ from phishing_checker.models import ListEntry, ModelVersion, Report, URLRecord, 
 from phishing_checker.security import enforce_request_security
 from phishing_checker.train import ensure_default_model
 
-app = FastAPI(title="Phishing Link Checker API", version="0.3.0")
+app = FastAPI(title="Phishing Link Checker API", version="1.0.1")
 app.include_router(console_router)
 
 

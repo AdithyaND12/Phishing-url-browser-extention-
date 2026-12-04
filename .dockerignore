@@ -6,7 +6,6 @@ __pycache__
 *.py[cod]
 data
 tests
-scripts
 extension
 releases
 *.csv

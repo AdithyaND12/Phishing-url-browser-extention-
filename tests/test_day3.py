@@ -49,6 +49,7 @@ def test_admin_console_pages_render() -> None:
         resp = client.get(path)
         assert resp.status_code == 200, f"Failed on {path}"
         assert "Phishing Link Checker" in resp.text
+    assert "TN 27495 / FP 74" in client.get("/console/models").text
 
 
 def test_console_list_add_and_report_resolve() -> None:

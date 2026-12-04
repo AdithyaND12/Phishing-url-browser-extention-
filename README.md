@@ -4,10 +4,18 @@ An installable phishing-link checking service with a trained URL classifier, pla
 
 ## Install with Docker Compose
 
-Requirements: Docker Engine with the Compose plugin and a Chromium-based browser.
+Requirements: Docker Engine with the Compose plugin and a Chromium-based browser. On macOS, install and start [Docker Desktop](https://docs.docker.com/desktop/setup/install/mac-install/) before continuing. On Linux, install Docker Engine and the Compose plugin using the [official instructions](https://docs.docker.com/engine/install/).
 
 1. Download or clone this repository.
-2. Create secrets and start the service:
+2. Confirm Docker is installed and running:
+
+   ```sh
+   docker --version
+   docker compose version
+   ```
+
+   If either command returns `command not found`, install Docker first. On macOS, open Docker Desktop and wait for it to finish starting; then open a new terminal and run these checks again. If you do not want to install Docker, use the [Local Python install](#local-python-install) instead.
+3. Create secrets and start the service:
 
    ```sh
    cp .env.example .env
@@ -22,18 +30,18 @@ Requirements: Docker Engine with the Compose plugin and a Chromium-based browser
    ```
 
    The service listens on `http://127.0.0.1:8000` by default. The health endpoint is `http://127.0.0.1:8000/health`. SQLite data and model artifacts persist in named Docker volumes.
-3. Open `http://127.0.0.1:8000/console` and sign in with username `admin` and the `PHISHING_ADMIN_PASSWORD` from `.env`.
-4. Install the extension:
+4. Open `http://127.0.0.1:8000/console` and sign in with username `admin` and the `PHISHING_ADMIN_PASSWORD` from `.env`.
+5. Install the extension:
    - In Chrome, Edge, or Brave, open `chrome://extensions/` (or the browser's equivalent) and enable **Developer mode**.
-   - Choose **Load unpacked** and select `extension/`, or first extract `releases/phishing-link-checker-extension-v1.0.0.zip` and load the extracted folder.
+   - Choose **Load unpacked** and select the `extension/` folder.
    - Open the extension's **Extension Settings**, paste the `PHISHING_API_KEY`, and save. The API URL defaults to `http://127.0.0.1:8000`.
-5. Test using the example `http://paypa1-security.xyz/login/verify`. The extension sends the URL to the local service and displays its warning page if the service returns a phishing verdict.
+6. Test using the example `http://paypa1-security.xyz/login/verify`. The extension sends the URL to the local service and displays its warning page if the service returns a phishing verdict.
 
 To expose the service beyond loopback, set `PHISHING_BIND_ADDRESS` in `.env` to the server's interface and place it behind HTTPS and a trusted reverse proxy. Do not expose the admin console over an untrusted network without TLS.
 
 ## Local Python install
 
-Requires Python 3.10 or later. Set both secrets before starting the API:
+Requires Python 3.10 or later. The included model was serialized with scikit-learn 1.8.0, which is pinned in `requirements.txt` to keep model loading compatible. Set both secrets before starting the API:
 
 ```sh
 python3 -m venv .venv
@@ -45,6 +53,14 @@ uvicorn phishing_checker.api:app --host 127.0.0.1 --port 8000
 ```
 
 The API refuses protected requests if the key is unset. The console requires HTTP Basic authentication using username `admin` and `PHISHING_ADMIN_PASSWORD`.
+
+## Troubleshooting
+
+- **Container is unhealthy:** run `docker compose logs --tail=100 phishing-checker`; check that ports are available and both secret values are set.
+- **API returns 401:** copy the exact `PHISHING_API_KEY` from `.env` into the extension settings or `X-API-Key` header.
+- **Console asks for credentials:** use username `admin` and the configured `PHISHING_ADMIN_PASSWORD`.
+- **Extension reports an API error:** confirm the service is healthy, its URL is correct in extension settings, and the API key is current. The extension fails open if the service cannot be reached.
+- **Model artifact errors:** verify that `artifacts/model-v1.0.0.joblib` exists and restart the service. In Compose, recreate the artifact volume only if it is safe to discard locally trained models.
 
 ## API
 
@@ -79,8 +95,15 @@ With Docker, run `docker compose exec phishing-checker python scripts/retrain.py
 
 ## Operations and limitations
 
+- The complete source bundle is `phishing-link-checker-project.zip`. `MODEL_CARD.md` reports held-out performance and limitations.
 - The extension fails open if the API is unavailable; users can still browse, but that navigation will not have been checked.
 - This release analyzes URLs only. It intentionally does not retrieve target pages; no unsandboxed fetch is performed.
 - The default rate limiter is process-local. For multi-worker deployments, enforce a shared limit at the reverse proxy.
-- Back up the `phishing-data` and `phishing-artifacts` Docker volumes before upgrades. To stop the service, run `docker compose down`; to uninstall and erase its stored data, run `docker compose down --volumes`.
+- Back up the `phishing-data` and `phishing-artifacts` Docker volumes before upgrades.
 - The included trained model and its measured metrics are described in the model console. Classifier scores are risk signals, not guarantees; allow/block rules take precedence.
+
+## Uninstall
+
+- Remove **Phishing Link Checker** from the browser's extensions page.
+- Docker install: from the project directory, run `docker compose down --volumes` to stop the service and permanently erase its database and model volumes. Remove the project directory and `.env` when no longer needed.
+- Local Python install: stop Uvicorn with Ctrl-C, then remove the project directory (including `data/`) and its `.venv`.

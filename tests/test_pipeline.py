@@ -1,5 +1,6 @@
 """End-to-end tests for data model, feature extraction, and verdict API."""
 
+import json
 import sys
 from pathlib import Path
 
@@ -26,8 +27,12 @@ def test_normalize_and_features() -> None:
 def test_active_model_registered() -> None:
     ensure_default_model()
     with get_session() as session:
+        active = session.query(ModelVersion).filter(ModelVersion.is_active.is_(True)).one()
         active_models = session.query(ModelVersion).filter(ModelVersion.is_active.is_(True)).count()
+        metrics = json.loads(active.metrics_json)
     assert active_models == 1
+    assert metrics["threshold"] == 0.65
+    assert metrics["confusion_matrix"]["matrix"] == [[27495, 74], [290, 19738]]
 
 
 def test_api_verdict_and_persistence() -> None:

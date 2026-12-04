@@ -13,6 +13,7 @@ data/*.db-journal
 data/*.csv
 data/*.zip
 data/*.txt
+phishtank.csv
 
 # Keep only the default pre-trained artifact for clean-machine startup
 artifacts/*.joblib

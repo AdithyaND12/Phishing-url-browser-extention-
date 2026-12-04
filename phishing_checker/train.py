@@ -12,6 +12,7 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics import (
     accuracy_score,
     average_precision_score,
+    confusion_matrix,
     f1_score,
     precision_score,
     recall_score,
@@ -26,6 +27,24 @@ from phishing_checker.config import ARTIFACTS_DIR, DEFAULT_MODEL_PATH, PHISHING_
 from phishing_checker.db import get_session, init_db
 from phishing_checker.features import LexicalFeatureExtractor
 from phishing_checker.models import ModelVersion, URLRecord
+
+BUNDLED_MODEL_METRICS = {
+    "accuracy": 0.9924,
+    "precision": 0.9963,
+    "recall": 0.9855,
+    "f1": 0.9909,
+    "roc_auc": 0.9985,
+    "pr_auc": 0.9987,
+    "threshold": 0.65,
+    "confusion_matrix": {
+        "labels": ["benign", "phishing"],
+        "matrix": [[27495, 74], [290, 19738]],
+    },
+    "train_size": 190388,
+    "test_size": 47597,
+    "phishing_count": 100139,
+    "benign_count": 137846,
+}
 
 
 def _to_dense(matrix):
@@ -120,6 +139,10 @@ def train_and_register(
         "roc_auc": round(float(roc_auc_score(y_test, y_prob)), 4),
         "pr_auc": round(float(average_precision_score(y_test, y_prob)), 4),
         "threshold": PHISHING_THRESHOLD,
+        "confusion_matrix": {
+            "labels": ["benign", "phishing"],
+            "matrix": confusion_matrix(y_test, y_pred, labels=[0, 1]).tolist(),
+        },
         "train_size": len(X_train),
         "test_size": len(X_test),
         "phishing_count": sum(labels),
@@ -184,6 +207,8 @@ def ensure_default_model() -> None:
     with get_session() as session:
         active = session.scalar(select(ModelVersion).where(ModelVersion.is_active.is_(True)))
         if active is not None and Path(active.artifact_path).exists():
+            if active.version == "v1.0.0" and Path(active.artifact_path).resolve() == DEFAULT_MODEL_PATH.resolve():
+                active.metrics_json = json.dumps(BUNDLED_MODEL_METRICS)
             return
         if DEFAULT_MODEL_PATH.exists():
             existing = session.scalar(select(ModelVersion).where(ModelVersion.version == "v1.0.0"))
@@ -193,10 +218,11 @@ def ensure_default_model() -> None:
                         version="v1.0.0",
                         algorithm="HistGradientBoosting+LexicalBrandTLD21+CharSVD24",
                         artifact_path=str(DEFAULT_MODEL_PATH),
-                        metrics_json=json.dumps({"note": "Bundled pre-trained model"}),
+                        metrics_json=json.dumps(BUNDLED_MODEL_METRICS),
                         is_active=True,
                     )
                 )
             else:
                 existing.artifact_path = str(DEFAULT_MODEL_PATH)
+                existing.metrics_json = json.dumps(BUNDLED_MODEL_METRICS)
                 existing.is_active = True

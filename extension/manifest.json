@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Phishing Link Checker",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Checks clicked links against the Phishing Link Checker API before opening and explains risky URLs in plain English.",
   "permissions": [
     "webNavigation",
